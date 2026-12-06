@@ -480,7 +480,6 @@ else:
 
         class neoterminal(object):
             """Internal neovim commands for interacting with terminal jobs by their buffer number"""
-            exists = staticmethod(lambda buffer: len(vim.eval("jobwait([{:d}], 0) != -3".format(buffer))) > 0)
 
             # fortunately the &channel option seems to be immutable, so
             # we can just query it from the buffer variables to extract it.
@@ -545,10 +544,19 @@ else:
                 if not cls.exists(buffer):
                     raise vim.error("Unable to get the status for job in buffer {:d} as it is not associated with a job.".format(buffer))
                 job = cls.job(buffer)
-                res = vim.eval("jobwait([{:d}], 0)".format(job))
+                [res] = vim.eval("jobwait([{:d}], 0)".format(job))
                 if res == -1:
                     return 'running'
                 return 'finished'
+
+            @classmethod
+            def exists(cls, buffer):
+                '''Return whether the specified buffer is or was associated with a terminal job.'''
+                buftype = vim.buffer.local(buffer, 'buftype')
+                job = cls.job(buffer) or 0
+                if job > 0:
+                    return buftype == 'terminal'
+                return False
 
             @classmethod
             def send(cls, buffer, keys):
