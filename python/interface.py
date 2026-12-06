@@ -248,6 +248,8 @@ else:
             exists = staticmethod(lambda number: bool(vim.eval("bufexists({!s})".format(number))))
             count = staticmethod(lambda *attribute: sum(1 for info in filter(operator.itemgetter(*attribute) if attribute else None, vim.eval('getbufinfo()'))))
             available = staticmethod(lambda *attribute: {info['bufnr'] for info in filter(operator.itemgetter(*attribute) if attribute else None, vim.eval('getbufinfo()'))})
+            local = staticmethod(lambda number, name='': vim.eval("getbufvar({!s}, '&{:s}')".format(number, name)))
+            localnumber = staticmethod(lambda number, name='': int(vim.eval("getbufvar({!s}, '&{:s}')".format(number, name))))
 
             # utilities for finding a window using its buffer id
             @classmethod
@@ -334,6 +336,8 @@ else:
 
         class window(object):
             exists = staticmethod(lambda window: -1 < int(vim.eval("winbufnr({!s})".format(window))))
+            local = staticmethod(lambda tab, window, name='': vim.eval("gettabwinvar({!s}, {!s}, '&{:s}')".format(tab, window, name)))
+            localnumber = staticmethod(lambda tab, window, name='': int(vim.eval("gettabwinvar({!s}, {!s}, '&{:s}')".format(tab, window, name))))
 
             @classmethod
             def number(cls, windowid):
@@ -402,6 +406,10 @@ else:
 
         class tab(object):
             """Internal vim commands for interacting with tabs"""
+
+            local = staticmethod(lambda tab, name='': vim.eval("gettabvar({!s}, '{:s}')".format(tab, name)))
+            localnumber = staticmethod(lambda tab, name: int(vim.eval("gettabvar({!s}, '{:s}', 0)".format(tab, name))))
+
             @classmethod
             def current(cls):
                 '''Return the current tab page number.'''
