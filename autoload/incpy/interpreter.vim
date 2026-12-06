@@ -28,6 +28,31 @@ function! incpy#interpreter#hide()
     call incpy#internal#execute_guarded(g:incpy#PackageName, ['hide'], [])
 endfunction
 
+" Stop the interpreter's job before the editor checks whether it should exit.
+function! incpy#interpreter#exit()
+    if !exists('g:incpy#BufferId')
+        return
+    endif
+
+    " Grab all of the writable buffers and all the terminal-associated buffers.
+    let modified = getbufinfo({'bufmodified': 1})
+    let writable = filter(modified, 'v:val.bufnr != g:incpy#BufferId && index(["", "acwrite"], getbufvar(v:val.bufnr, "&buftype")) >= 0')
+    let available = exists('*term_list')? term_list() : []
+    let terminals = filter(available, 'v:val != g:incpy#BufferId && term_getstatus(v:val) =~# "running"')
+
+    " If there is nothing writable or the editor is supposed to write
+    " everything, then we are okay to terminate any associated jobs.
+    let nowrites = empty(writable) || &autowriteall
+    if nowrites && empty(terminals)
+        call incpy#internal#execute_guarded(g:incpy#PackageName, ['terminate'], [])
+    endif
+endfunction
+
+" Release the current interpreter because the editor is really leaving.
+function! incpy#interpreter#leave()
+    call incpy#internal#execute_guarded(g:incpy#PackageName, ['leave'], [])
+endfunction
+
 """ Plugin interface for interacting with the interpreter.
 
 " Execute the lines in the specified range within the current intterpreter.
