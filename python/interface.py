@@ -436,10 +436,12 @@ else:
                 return vim.FunctionWithResult('term_start')(cmd, vim.Dictionary(options))
 
             @classmethod
-            def stop(cls, buffer):
+            def stop(cls, buffer, how=''):
                 '''Stop the terminal job running in the specified buffer.'''
                 if not cls.exists(buffer):
                     raise vim.error("Unable to stop the job in buffer {:d} as it is not associated with a job.".format(buffer))
+                elif how:
+                    return vim.eval("job_stop(term_getjob({:d}), {!r})".format(buffer, how))
                 return vim.eval("job_stop(term_getjob({:d}))".format(buffer))
 
             @classmethod
@@ -513,7 +515,7 @@ else:
                 return int(*results)
 
             @classmethod
-            def stop(cls, buffer):
+            def stop(cls, buffer, how=''):
                 '''Stop the terminal job running in the specified buffer.'''
                 if not cls.exists(buffer):
                     raise vim.error("Unable to stop the job in buffer {:d} as it is not associated with a job.".format(buffer))
