@@ -32,6 +32,10 @@ class interpreter(object if sys.version_info.major < 3 else abc.ABC):
         '''Stop the currently running interpreter.'''
         raise NotImplementedError
 
+    def leave(self):
+        '''Release the interpreter properly since the editor is really leaving.'''
+        return True
+
     # make this thing look kind of like a file
     write = abc.abstractproperty(property())
     writable = abc.abstractproperty(property())
@@ -233,6 +237,10 @@ class internal(interpreter_with_view):
         (sys.stdin, sys.stdout, sys.stderr), self.state = self.state, ()
         return True
 
+    def leave(self):
+        '''Return the original state because the editor is exiting.'''
+        return self.stop() if self.state else True
+
     def communicate(self, data, silent=False):
         '''Send the specified data as input to the internal interpreter.'''
         echonewline = vim.gvars['incpy#EchoNewline']
@@ -296,6 +304,12 @@ class external(interpreter_with_view):
 
         self.logger.info("Killing process {:d} ({:#x}) started by {:s}.".format(self.instance.id, self.instance.id, '.'.join([getattr(cls, '__module__', __name__), cls.__name__])))
         self.instance.stop()
+        return True
+
+    def leave(self):
+        '''Stop the external process instance because the editor is exiting.'''
+        if self.instance and self.instance.running:
+            return self.stop()
         return True
 
     def communicate(self, data, silent=False):
