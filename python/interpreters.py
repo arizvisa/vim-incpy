@@ -92,13 +92,23 @@ class interpreter_with_view(interpreter):
     seekable = property(fget=lambda self: self.view.seekable)
     truncate = property(fget=lambda self: self.view.truncate)
 
+    __scratch_options = {
+        'buftype': "'{:s}'".format('nofile'),
+        'bufhidden': "'{:s}'".format('hide'),
+        'swapfile': "{:d}".format(0),
+        'buflisted': "{:d}".format(0),
+    }
+
     @abc.abstractmethod
     def start(self, number_or_name_or_view):
         '''Save or create a view for the specified buffer and return it.'''
         if isinstance(number_or_name_or_view, integer_types):
             buffer = number_or_name_or_view
         elif isinstance(number_or_name_or_view, string_types):
-            buffer = vim.buffer.new(number_or_name_or_view)
+            scratch = vim.buffer.new(number_or_name_or_view)
+            for option, value in self.__scratch_options.items():
+                vim.command("call setbufvar({:d}, '&{:s}', {:s})".format(scratch, option, value))
+            buffer = scratch
 
         # if we were given a view as the parameter, then just use it.
         elif isinstance(number_or_name_or_view, interface.multiview):
