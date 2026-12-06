@@ -28,6 +28,13 @@ function! incpy#interpreter#hide()
     call incpy#internal#execute_guarded(g:incpy#PackageName, ['hide'], [])
 endfunction
 
+" Quit all of the windows associated with the current interpreter.
+function! incpy#interpreter#quit()
+    if exists('g:incpy#BufferId')
+        call incpy#internal#execute_guarded(g:incpy#PackageName, ['quit'], [])
+    endif
+endfunction
+
 " Stop the interpreter's job before the editor checks whether it should exit.
 function! incpy#interpreter#exit()
     if !exists('g:incpy#BufferId')
