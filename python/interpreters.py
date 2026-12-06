@@ -32,6 +32,10 @@ class interpreter(object if sys.version_info.major < 3 else abc.ABC):
         '''Stop the currently running interpreter.'''
         raise NotImplementedError
 
+    def terminate(self):
+        '''Terminate the interpreter due to the editor being exited as the exit can still be cancelled.'''
+        return True
+
     def leave(self):
         '''Release the interpreter properly since the editor is really leaving.'''
         return True
@@ -158,6 +162,34 @@ class interpreter_with_view(interpreter):
         available = vim.tab.windows(tab if tab else vim.tab.current())
         windows = vim.buffer.windows(self.buffer)
         return [window for window in available & windows]
+
+    def quit(self):
+        '''Hide the interpreter windows in the current tab if they are the only relevant windows left.'''
+        tab, current = vim.tab.current(), vim.window.current()
+
+        # start filtering out preview and help windows like vim already does it.
+        others, available = set(), self.available(tab)
+        for window in vim.tab.windows(tab):
+            winbuffer = int(vim.eval("winbufnr({:d})".format(window)))
+            wintype = vim.window.type(window)
+            buftype = vim.buffer.local(winbuffer, 'buftype')
+            if window == current:
+                continue
+            elif wintype == 'preview':
+                continue
+            elif buftype == 'help':
+                continue
+            else:
+                others.add(window)
+            continue
+
+        # go through the available windows and figure out what we need to hide.
+        ours = others & set(available)
+        if not ours or others - ours:
+            hidden = []
+        else:
+            hidden = [self.view.hide(window) for window in ours]
+        return True if hidden else False
 
 class internal(interpreter_with_view):
     """
@@ -388,6 +420,22 @@ class terminal(interpreter_with_view):
         buffer = vim.terminal.start(self.command, **options)
         return super(terminal, self).start(buffer)
 
+    def terminate(self):
+        '''Kill the terminal job so that it does not block the editor from leaving.'''
+        cls, buffer = self.__class__, self.buffer
+        if not vim.terminal.exists(buffer):
+            return True
+        elif 'running' not in vim.terminal.status(buffer):
+            return True
+
+        # close the buffer which should kill the terminal process. if the buffer
+        # still exists after we close it, then log a warning before failing.
+        vim.buffer.close(buffer)
+        if vim.terminal.exists(buffer):
+            self.logger.fatal("Unable to terminate the process for {:s} associated with buffer {:d} before exiting.".format('.'.join([getattr(cls, '__module__', __name__), cls.__name__]), buffer))
+            return False
+        return True
+
     def stop(self):
         '''Stop the process associated with the terminal interpreter.'''
         cls, buffer = self.__class__, self.buffer
@@ -473,3 +521,7 @@ class neoterminal(terminal):
         iterable = ((arg, arg.pop('buftype', None)) for arg in options)
         filtered = [arg for arg, _ in iterable]
         return super(neoterminal, self).show(position, ratio_or_size, *filtered, **kwoptions)
+
+    def terminate(self):
+        '''Kill the terminal job so that it does not block the editor from leaving.'''
+        return True
