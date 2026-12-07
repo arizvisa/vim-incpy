@@ -32,6 +32,14 @@ class interpreter(object if sys.version_info.major < 3 else abc.ABC):
         '''Stop the currently running interpreter.'''
         raise NotImplementedError
 
+    def terminate(self):
+        '''Terminate the interpreter due to the editor being exited as the exit can still be cancelled.'''
+        return True
+
+    def leave(self):
+        '''Release the interpreter properly since the editor is really leaving.'''
+        return True
+
     # make this thing look kind of like a file
     write = abc.abstractproperty(property())
     writable = abc.abstractproperty(property())
@@ -84,13 +92,23 @@ class interpreter_with_view(interpreter):
     seekable = property(fget=lambda self: self.view.seekable)
     truncate = property(fget=lambda self: self.view.truncate)
 
+    __scratch_options = {
+        'buftype': "'{:s}'".format('nofile'),
+        'bufhidden': "'{:s}'".format('hide'),
+        'swapfile': "{:d}".format(0),
+        'buflisted': "{:d}".format(0),
+    }
+
     @abc.abstractmethod
     def start(self, number_or_name_or_view):
         '''Save or create a view for the specified buffer and return it.'''
         if isinstance(number_or_name_or_view, integer_types):
             buffer = number_or_name_or_view
         elif isinstance(number_or_name_or_view, string_types):
-            buffer = vim.buffer.new(number_or_name_or_view)
+            scratch = vim.buffer.new(number_or_name_or_view)
+            for option, value in self.__scratch_options.items():
+                vim.command("call setbufvar({:d}, '&{:s}', {:s})".format(scratch, option, value))
+            buffer = scratch
 
         # if we were given a view as the parameter, then just use it.
         elif isinstance(number_or_name_or_view, interface.multiview):
@@ -154,6 +172,34 @@ class interpreter_with_view(interpreter):
         available = vim.tab.windows(tab if tab else vim.tab.current())
         windows = vim.buffer.windows(self.buffer)
         return [window for window in available & windows]
+
+    def quit(self):
+        '''Hide the interpreter windows in the current tab if they are the only relevant windows left.'''
+        tab, current = vim.tab.current(), vim.window.current()
+
+        # start filtering out preview and help windows like vim already does it.
+        others, available = set(), self.available(tab)
+        for window in vim.tab.windows(tab):
+            winbuffer = int(vim.eval("winbufnr({:d})".format(window)))
+            wintype = vim.window.type(window)
+            buftype = vim.buffer.local(winbuffer, 'buftype')
+            if window == current:
+                continue
+            elif wintype == 'preview':
+                continue
+            elif buftype == 'help':
+                continue
+            else:
+                others.add(window)
+            continue
+
+        # go through the available windows and figure out what we need to hide.
+        ours = others & set(available)
+        if not ours or others - ours:
+            hidden = []
+        else:
+            hidden = [self.view.hide(window) for window in ours]
+        return True if hidden else False
 
 class internal(interpreter_with_view):
     """
@@ -233,6 +279,10 @@ class internal(interpreter_with_view):
         (sys.stdin, sys.stdout, sys.stderr), self.state = self.state, ()
         return True
 
+    def leave(self):
+        '''Return the original state because the editor is exiting.'''
+        return self.stop() if self.state else True
+
     def communicate(self, data, silent=False):
         '''Send the specified data as input to the internal interpreter.'''
         echonewline = vim.gvars['incpy#EchoNewline']
@@ -296,6 +346,12 @@ class external(interpreter_with_view):
 
         self.logger.info("Killing process {:d} ({:#x}) started by {:s}.".format(self.instance.id, self.instance.id, '.'.join([getattr(cls, '__module__', __name__), cls.__name__])))
         self.instance.stop()
+        return True
+
+    def leave(self):
+        '''Stop the external process instance because the editor is exiting.'''
+        if self.instance and self.instance.running:
+            return self.stop()
         return True
 
     def communicate(self, data, silent=False):
@@ -373,6 +429,22 @@ class terminal(interpreter_with_view):
         options['term_name'] = name or vim.gvars['incpy#WindowName']
         buffer = vim.terminal.start(self.command, **options)
         return super(terminal, self).start(buffer)
+
+    def terminate(self):
+        '''Kill the terminal job so that it does not block the editor from leaving.'''
+        cls, buffer = self.__class__, self.buffer
+        if not vim.terminal.exists(buffer):
+            return True
+        elif 'running' not in vim.terminal.status(buffer):
+            return True
+
+        # close the buffer which should kill the terminal process. if the buffer
+        # still exists after we close it, then log a warning before failing.
+        vim.buffer.close(buffer)
+        if vim.terminal.exists(buffer):
+            self.logger.fatal("Unable to terminate the process for {:s} associated with buffer {:d} before exiting.".format('.'.join([getattr(cls, '__module__', __name__), cls.__name__]), buffer))
+            return False
+        return True
 
     def stop(self):
         '''Stop the process associated with the terminal interpreter.'''
@@ -459,3 +531,7 @@ class neoterminal(terminal):
         iterable = ((arg, arg.pop('buftype', None)) for arg in options)
         filtered = [arg for arg, _ in iterable]
         return super(neoterminal, self).show(position, ratio_or_size, *filtered, **kwoptions)
+
+    def terminate(self):
+        '''Kill the terminal job so that it does not block the editor from leaving.'''
+        return True

@@ -248,6 +248,8 @@ else:
             exists = staticmethod(lambda number: bool(vim.eval("bufexists({!s})".format(number))))
             count = staticmethod(lambda *attribute: sum(1 for info in filter(operator.itemgetter(*attribute) if attribute else None, vim.eval('getbufinfo()'))))
             available = staticmethod(lambda *attribute: {info['bufnr'] for info in filter(operator.itemgetter(*attribute) if attribute else None, vim.eval('getbufinfo()'))})
+            local = staticmethod(lambda number, name='': vim.eval("getbufvar({!s}, '&{:s}')".format(number, name)))
+            localnumber = staticmethod(lambda number, name='': int(vim.eval("getbufvar({!s}, '&{:s}')".format(number, name))))
 
             # utilities for finding a window using its buffer id
             @classmethod
@@ -334,6 +336,8 @@ else:
 
         class window(object):
             exists = staticmethod(lambda window: -1 < int(vim.eval("winbufnr({!s})".format(window))))
+            local = staticmethod(lambda tab, window, name='': vim.eval("gettabwinvar({!s}, {!s}, '&{:s}')".format(tab, window, name)))
+            localnumber = staticmethod(lambda tab, window, name='': int(vim.eval("gettabwinvar({!s}, {!s}, '&{:s}')".format(tab, window, name))))
 
             @classmethod
             def number(cls, windowid):
@@ -402,6 +406,10 @@ else:
 
         class tab(object):
             """Internal vim commands for interacting with tabs"""
+
+            local = staticmethod(lambda tab, name='': vim.eval("gettabvar({!s}, '{:s}')".format(tab, name)))
+            localnumber = staticmethod(lambda tab, name: int(vim.eval("gettabvar({!s}, '{:s}', 0)".format(tab, name))))
+
             @classmethod
             def current(cls):
                 '''Return the current tab page number.'''
@@ -436,10 +444,12 @@ else:
                 return vim.FunctionWithResult('term_start')(cmd, vim.Dictionary(options))
 
             @classmethod
-            def stop(cls, buffer):
+            def stop(cls, buffer, how=''):
                 '''Stop the terminal job running in the specified buffer.'''
                 if not cls.exists(buffer):
                     raise vim.error("Unable to stop the job in buffer {:d} as it is not associated with a job.".format(buffer))
+                elif how:
+                    return vim.eval("job_stop(term_getjob({:d}), {!r})".format(buffer, how))
                 return vim.eval("job_stop(term_getjob({:d}))".format(buffer))
 
             @classmethod
@@ -470,7 +480,6 @@ else:
 
         class neoterminal(object):
             """Internal neovim commands for interacting with terminal jobs by their buffer number"""
-            exists = staticmethod(lambda buffer: len(vim.eval("jobwait([{:d}], 0) != -3".format(buffer))) > 0)
 
             # fortunately the &channel option seems to be immutable, so
             # we can just query it from the buffer variables to extract it.
@@ -513,7 +522,7 @@ else:
                 return int(*results)
 
             @classmethod
-            def stop(cls, buffer):
+            def stop(cls, buffer, how=''):
                 '''Stop the terminal job running in the specified buffer.'''
                 if not cls.exists(buffer):
                     raise vim.error("Unable to stop the job in buffer {:d} as it is not associated with a job.".format(buffer))
@@ -535,10 +544,19 @@ else:
                 if not cls.exists(buffer):
                     raise vim.error("Unable to get the status for job in buffer {:d} as it is not associated with a job.".format(buffer))
                 job = cls.job(buffer)
-                res = vim.eval("jobwait([{:d}], 0)".format(job))
+                [res] = vim.eval("jobwait([{:d}], 0)".format(job))
                 if res == -1:
                     return 'running'
                 return 'finished'
+
+            @classmethod
+            def exists(cls, buffer):
+                '''Return whether the specified buffer is or was associated with a terminal job.'''
+                buftype = vim.buffer.local(buffer, 'buftype')
+                job = cls.job(buffer) or 0
+                if job > 0:
+                    return buftype == 'terminal'
+                return False
 
             @classmethod
             def send(cls, buffer, keys):

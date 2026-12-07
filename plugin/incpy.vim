@@ -161,6 +161,15 @@ function! incpy#LoadPlugin()
     " window when the "VimEnter" autocmd event has been triggered.
     autocmd VimEnter * if g:incpy#WindowStartup | call incpy#Show() | endif
 
+    " set up some auto-commands that are used to synchronize the termination of
+    " the interpreters, the terminal job, the output buffer, and the editor.
+    augroup vim-incpy
+        autocmd!
+        autocmd QuitPre * call incpy#interpreter#quit()
+        autocmd ExitPre * call incpy#interpreter#exit()
+        autocmd VimLeavePre * call incpy#interpreter#leave()
+    augroup END
+
     " if we're using an external program, then we can just ignore the dotfile
     " since it really only makes sense when using the python interpreter.
     if g:incpy#Program == ""

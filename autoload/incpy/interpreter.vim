@@ -28,6 +28,80 @@ function! incpy#interpreter#hide()
     call incpy#internal#execute_guarded(g:incpy#PackageName, ['hide'], [])
 endfunction
 
+" Quit all of the windows associated with the current interpreter.
+function! incpy#interpreter#quit()
+    if !exists('g:incpy#BufferId')
+        return
+    endif
+
+    " Preserve the current tab, window, and current window id.
+    let current_tab = tabpagenr()
+    let current_window = winnr()
+    let current_wid = win_getid(current_window, current_tab)
+
+    " Grab all of the windows that are associated with the terminal buffer.
+    let used = win_findbuf(g:incpy#BufferId)
+
+    " Now that we've saved the window and a count of all the available terminal
+    " windows, we can go ahead and try to quit all of them.
+    call incpy#internal#execute_guarded(g:incpy#PackageName, ['quit'], [])
+
+    " If there are still windows that are available, then the user has cancelled
+    " the quit due to there still being unwritten buffers or something. So, we
+    " use an autocmd with the current window id to restore the interpreter.
+    let available = win_findbuf(g:incpy#BufferId)
+    if len(available) < len(used)
+        execute printf('autocmd vim-incpy SafeState * ++once call s:restore_interpreters(%d)', current_wid)
+    endif
+endfunction
+
+function! s:restore_interpreters(window)
+    let [tab, window] = win_id2tabwin(a:window)
+
+    " Ensure the tab and window number exist.
+    if tab == 0 && window == 0
+        return
+    elseif !exists('g:incpy#BufferId')
+        return
+    endif
+
+    " Next we grab all the buffers and check if our buffer still exists.
+    let buffers = tabpagebuflist(tab)
+    if index(buffers, g:incpy#BufferId) >= 0
+        return
+    endif
+
+    " If the buffer doesn't exist, then we need to show the interpreter again.
+    call win_gotoid(a:window)
+    call incpy#interpreter#show()
+    call win_gotoid(a:window)
+endfunction
+
+" Stop the interpreter's job before the editor checks whether it should exit.
+function! incpy#interpreter#exit()
+    if !exists('g:incpy#BufferId')
+        return
+    endif
+
+    " Grab all of the writable buffers and all the terminal-associated buffers.
+    let modified = getbufinfo({'bufmodified': 1})
+    let writable = filter(modified, 'v:val.bufnr != g:incpy#BufferId && index(["", "acwrite"], getbufvar(v:val.bufnr, "&buftype")) >= 0')
+    let available = exists('*term_list')? term_list() : []
+    let terminals = filter(available, 'v:val != g:incpy#BufferId && term_getstatus(v:val) =~# "running"')
+
+    " If there is nothing writable or the editor is supposed to write
+    " everything, then we are okay to terminate any associated jobs.
+    let nowrites = empty(writable) || &autowriteall
+    if nowrites && empty(terminals)
+        call incpy#internal#execute_guarded(g:incpy#PackageName, ['terminate'], [])
+    endif
+endfunction
+
+" Release the current interpreter because the editor is really leaving.
+function! incpy#interpreter#leave()
+    call incpy#internal#execute_guarded(g:incpy#PackageName, ['leave'], [])
+endfunction
+
 """ Plugin interface for interacting with the interpreter.
 
 " Execute the lines in the specified range within the current intterpreter.
