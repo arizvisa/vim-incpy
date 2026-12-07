@@ -221,9 +221,13 @@ class process(object):
 
         # keep processing bytes and feeding them to our decoder. if the pipe
         # is closed during this process, then that's ok and we can just leave.
-        bytereader = iter(functools.partial(pipe.read, 1), b'')
         while not pipe.closed:
-            result = decoder.decode(next(bytereader))
+            byte = pipe.read(1)
+            if not byte:
+                break
+
+            # incrementally decode the byte and yield it if we got something.
+            result = decoder.decode(byte)
             if result:
                 yield result
             continue
