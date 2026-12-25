@@ -164,7 +164,7 @@ class interpreter_with_view(interpreter):
         # we hide the largest one first which means we'll need to
         # sort our list of managed windows by their dimensions.
         Fkey_window_area = lambda window: (lambda width, height: width * height)(*vim.window.dimensions(window))
-        ordered = sorted(ours, key=Fkey_window)
+        ordered = sorted(ours, key=Fkey_window_area)
 
         # grab the largest window from our sorted list, and proceed to hide it.
         window = next(reversed(ordered), 0)
