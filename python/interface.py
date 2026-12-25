@@ -624,9 +624,9 @@ class buffer(object):
         return "<{:s} {:d} lines:{:d} \"{:s}\">".format('.'.join([__name__, cls.__name__]), self.buffer.number, len(self.buffer), self.buffer.name)
 
     # Properties
-    name = property(fget=lambda self: self.buffer.name)
-    number = property(fget=lambda self: self.buffer.number)
-    exists = property(fget=lambda self: vim.buffer.exists(self.buffer.number))
+    name = property(fget=lambda self: self.buffer.name if getattr(self.buffer, 'valid', True) else '')
+    number = property(fget=lambda self: self.buffer.number if getattr(self.buffer, 'valid', True) else -1)
+    exists = property(fget=lambda self: getattr(self.buffer, 'valid', True) and vim.buffer.exists(self.buffer.number))
 
     # Things that make this look like a file.
     def __get_buffer_index(self):
