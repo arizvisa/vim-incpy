@@ -157,7 +157,6 @@ function! incpy#internal#setup(package)
             cache = interpreters.internal()
 
         # assign the interpreter object into our package
-        cache.start(interface.vim.gvars["incpy#WindowName"])
         package.cache = cache
     EOC
 
