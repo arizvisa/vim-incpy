@@ -143,9 +143,9 @@ function! incpy#SetupPythonInterpreter(package)
         echohl WarningMsg | echomsg printf('WARNING:%s:Using plugin to run an external program without support for greenlets could be unstable', g:incpy#PluginName) | echohl None
     endif
 
-    " Now we can setup the interpreter and its view.
+    " Now we can setup the interpreter and then we can start it.
     call incpy#SetupInterpreter(a:package)
-    call incpy#SetupInterpreterView(a:package)
+    call incpy#Start()
 
 endfunction
 
