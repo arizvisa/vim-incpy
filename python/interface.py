@@ -576,7 +576,8 @@ else:
                 # there's no need to wait for things in neovim. apparently they
                 # assume that the buffer (window) will always be up-to-date. we
                 # still honor the sleep timeout, though, if we received one.
-                timeout and vim.eval("wait({:f}, {:s})".format(max(0, *timeout), 'v:false'))
+                integer = int(max(0, *timeout)) if timeout else 0
+                timeout and vim.eval("wait({:d}, {:s})".format(integer, 'v:false'))
 
         dimensions = _accessor(get=lambda: tuple(int(vim.eval('&' + option)) for option in ['columns', 'lines']))
         width = _accessor(get=lambda: int(vim.eval('&columns')))
