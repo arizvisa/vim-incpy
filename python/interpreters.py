@@ -123,8 +123,14 @@ class interpreter_with_view(interpreter):
             cls = self.__class__
             raise vim.error("Unsupported type ({!s}) cannot be assigned to the view for {:s}.".format(number_or_name_or_view.__class__, '.'.join([getattr(cls, '__module__', __name__), cls.__name__])))
 
-        # use the buffer to create a view and then return its buffer number.
-        self.__view__ = view = interface.multiview(buffer)
+        # first create a multiview for the buffer and then check to see if the
+        # view for the current interpreter is alive and has a buffer attached to
+        # it. if it does, then we update the other view so that all of its
+        # windows now point at our new buffer rather than the former one.
+        other, view = self.__view__, interface.multiview(buffer)
+        if other and other.buffer.exists and other.buffer.number != buffer:
+            view.update(other)
+        self.__view__ = view
         return view
 
     # window management using the view
