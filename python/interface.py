@@ -836,6 +836,34 @@ class multiview(object):
         self.options = options
         return window
 
+    def update(self, view):
+        '''Update all of the windows for the specified `view` to use our buffer instead.'''
+        last, number = vim.window.current(), self.buffer.number
+
+        # start by copying the options out of the target view. we need to filter
+        # out the preview option because you can't create a window with it.
+        options = {option : value for option, value in view.options.items() if option != 'preview'}
+        keywords = self.__create_window_options(options)
+
+        # next we will create a list of commands that we will need so that we
+        # can switch the buffers for the other view's windows to ours.
+        commands = ["noautocmd silent buffer {:d}".format(number)]
+        if keywords:
+            commands.append("setlocal {:s}".format(' '.join(keywords)))
+
+        # next we iterate through all the windows for the other view and apply
+        # the list of commands to switch their buffer for our buffer.
+        other = view.buffer.number
+        for window in vim.buffer.windows(other):
+            Fwin_execute = vim.Function('win_execute')
+            Fwin_execute(window, commands)
+            self.windows.add(window)
+
+        # then we can update our options with the ones from the other view, and
+        # afterwards we can wipe out the other buffer since we're replacing it.
+        self.options = view.options
+        vim.command("silent! bwipeout! {:d}".format(other))
+
     def hide(self, window):
         last, number = vim.window.current(), self.buffer.number
 
