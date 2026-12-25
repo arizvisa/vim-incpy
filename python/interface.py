@@ -717,6 +717,7 @@ class multiview(object):
     def __init__(self, bufferobj):
         self.__buffer__ = res = buffer.new(bufferobj)
         self.windows = vim.buffer.windows(res.number)
+        self.options = {}
 
     @property
     def buffer(self):
@@ -832,6 +833,7 @@ class multiview(object):
         tabnumber = 0 if tab == vim.tab.current() else tab
         window = self.__create_window(self.buffer.number, position, size, options, tab=tabnumber)
         self.windows.add(window)
+        self.options = options
         return window
 
     def hide(self, window):
