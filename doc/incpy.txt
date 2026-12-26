@@ -572,14 +572,12 @@ incpy#SetupPackageLoader({package}, {path})
 	the given {path} and the specified {package} name.
 						*incpy#SetupPythonInterpreter()*
 incpy#SetupPythonInterpreter({package})
-	Set up an interpreter using the specified {package} as its scope.
+	Set up an interpreter using the specified {package} as its scope
+	and start it with |incpy#Start()|.
 						*incpy#SetupInterpreter()*
 incpy#SetupInterpreter({package})
-	Set up an interpreter using the given {package} as its scope.
-						*incpy#SetupInterpreterView()*
-incpy#SetupInterpreterView({package})
-	Set up the view for an interpreter using the given {package}
-	as its scope.
+	Set up an interpreter using the given {package} as its scope. The
+	interpreter is not started until |incpy#Start()| is used.
 
 ==============================================================================
 CONFIGURATION (EXAMPLES)				*incpy-examples*

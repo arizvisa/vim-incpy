@@ -576,7 +576,8 @@ else:
                 # there's no need to wait for things in neovim. apparently they
                 # assume that the buffer (window) will always be up-to-date. we
                 # still honor the sleep timeout, though, if we received one.
-                timeout and vim.eval("wait({:f}, {:s})".format(max(0, *timeout), 'v:false'))
+                integer = int(max(0, *timeout)) if timeout else 0
+                timeout and vim.eval("wait({:d}, {:s})".format(integer, 'v:false'))
 
         dimensions = _accessor(get=lambda: tuple(int(vim.eval('&' + option)) for option in ['columns', 'lines']))
         width = _accessor(get=lambda: int(vim.eval('&columns')))
@@ -623,9 +624,9 @@ class buffer(object):
         return "<{:s} {:d} lines:{:d} \"{:s}\">".format('.'.join([__name__, cls.__name__]), self.buffer.number, len(self.buffer), self.buffer.name)
 
     # Properties
-    name = property(fget=lambda self: self.buffer.name)
-    number = property(fget=lambda self: self.buffer.number)
-    exists = property(fget=lambda self: vim.buffer.exists(self.buffer.number))
+    name = property(fget=lambda self: self.buffer.name if getattr(self.buffer, 'valid', True) else '')
+    number = property(fget=lambda self: self.buffer.number if getattr(self.buffer, 'valid', True) else -1)
+    exists = property(fget=lambda self: getattr(self.buffer, 'valid', True) and vim.buffer.exists(self.buffer.number))
 
     # Things that make this look like a file.
     def __get_buffer_index(self):
@@ -716,6 +717,7 @@ class multiview(object):
     def __init__(self, bufferobj):
         self.__buffer__ = res = buffer.new(bufferobj)
         self.windows = vim.buffer.windows(res.number)
+        self.options = {}
 
     @property
     def buffer(self):
@@ -831,7 +833,36 @@ class multiview(object):
         tabnumber = 0 if tab == vim.tab.current() else tab
         window = self.__create_window(self.buffer.number, position, size, options, tab=tabnumber)
         self.windows.add(window)
+        self.options = options
         return window
+
+    def update(self, view):
+        '''Update all of the windows for the specified `view` to use our buffer instead.'''
+        last, number = vim.window.current(), self.buffer.number
+
+        # start by copying the options out of the target view. we need to filter
+        # out the preview option because you can't create a window with it.
+        options = {option : value for option, value in view.options.items() if option != 'preview'}
+        keywords = self.__create_window_options(options)
+
+        # next we will create a list of commands that we will need so that we
+        # can switch the buffers for the other view's windows to ours.
+        commands = ["noautocmd silent buffer {:d}".format(number)]
+        if keywords:
+            commands.append("setlocal {:s}".format(' '.join(keywords)))
+
+        # next we iterate through all the windows for the other view and apply
+        # the list of commands to switch their buffer for our buffer.
+        other = view.buffer.number
+        for window in vim.buffer.windows(other):
+            Fwin_execute = vim.Function('win_execute')
+            Fwin_execute(window, commands)
+            self.windows.add(window)
+
+        # then we can update our options with the ones from the other view, and
+        # afterwards we can wipe out the other buffer since we're replacing it.
+        self.options = view.options
+        vim.command("silent! bwipeout! {:d}".format(other))
 
     def hide(self, window):
         last, number = vim.window.current(), self.buffer.number

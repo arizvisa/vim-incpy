@@ -32,6 +32,11 @@ class interpreter(object if sys.version_info.major < 3 else abc.ABC):
         '''Stop the currently running interpreter.'''
         raise NotImplementedError
 
+    @abc.abstractproperty
+    def running(self):
+        '''Return whether the current interpreter is already running.'''
+        raise NotImplementedError
+
     def terminate(self):
         '''Terminate the interpreter due to the editor being exited as the exit can still be cancelled.'''
         return True
@@ -118,8 +123,14 @@ class interpreter_with_view(interpreter):
             cls = self.__class__
             raise vim.error("Unsupported type ({!s}) cannot be assigned to the view for {:s}.".format(number_or_name_or_view.__class__, '.'.join([getattr(cls, '__module__', __name__), cls.__name__])))
 
-        # use the buffer to create a view and then return its buffer number.
-        self.__view__ = view = interface.multiview(buffer)
+        # first create a multiview for the buffer and then check to see if the
+        # view for the current interpreter is alive and has a buffer attached to
+        # it. if it does, then we update the other view so that all of its
+        # windows now point at our new buffer rather than the former one.
+        other, view = self.__view__, interface.multiview(buffer)
+        if other and other.buffer.exists and other.buffer.number != buffer:
+            view.update(other)
+        self.__view__ = view
         return view
 
     # window management using the view
@@ -159,7 +170,7 @@ class interpreter_with_view(interpreter):
         # we hide the largest one first which means we'll need to
         # sort our list of managed windows by their dimensions.
         Fkey_window_area = lambda window: (lambda width, height: width * height)(*vim.window.dimensions(window))
-        ordered = sorted(ours, key=Fkey_window)
+        ordered = sorted(ours, key=Fkey_window_area)
 
         # grab the largest window from our sorted list, and proceed to hide it.
         window = next(reversed(ordered), 0)
@@ -238,8 +249,17 @@ class internal(interpreter_with_view):
         # private property that we can access if necessary.
         self.__workspace__ = [scope for scope in workspace]
 
+    @property
+    def running(self):
+        '''Return whether the internal interpreter is currently attached to its buffer.'''
+        return True if self.state else False
+
     def start(self, name=''):
         '''Start the internal interpreter by attaching it to a new buffer with the specified name.'''
+        if self.running:
+            return True
+
+        # now we can go and create the view starting it with the window name.
         view = super(internal, self).start(name or vim.gvars['incpy#WindowName'])
 
         # after creating the view, back up the current stdin, stdout, and stderr.
@@ -260,7 +280,13 @@ class internal(interpreter_with_view):
     def stop(self):
         '''Stop the internal interpreter by detaching it from its associated buffer.'''
         cls = self.__class__
-        if not self.state:
+
+        # if the internal interpreter isn't running, then there's nothing to do.
+        if not self.running:
+            return True
+
+        # if there is no state, then the interpreter was never attached.
+        elif not self.state:
             self.logger.fatal("Refusing to stop {:s} as it has not yet been started.".format('.'.join([getattr(cls, '__module__', __name__), cls.__name__])))
             return False
 
@@ -321,9 +347,21 @@ class external(interpreter_with_view):
             return "{:s} {{{!r} {:s}}}".format(res, self.instance, self.command)
         return "{:s} {{{!s}}}".format(res, self.instance)
 
+    @property
+    def running(self):
+        '''Return whether the external interpreter process is currently running.'''
+        if self.instance and self.instance.running:
+            return True
+        return False
+
     def start(self, name=''):
         '''Start the process associated with the external interpreter in a buffer with the specified name.'''
-        cls, view = self.__class__, super(external, self).start(name or vim.gvars['incpy#WindowName'])
+        cls = self.__class__
+        if self.running:
+            return True
+
+        # now we can create the view using the configured window name.
+        view = super(external, self).start(name or vim.gvars['incpy#WindowName'])
 
         self.logger.debug("Spawning process for {:s} in buffer {:d} with command: {:s}.".format('.'.join([getattr(cls, '__module__', __name__), cls.__name__]), self.buffer, self.command))
         self.instance = instance = process.spawn(view.write, self.command, **self.command_options)
@@ -335,7 +373,13 @@ class external(interpreter_with_view):
     def stop(self):
         '''Stop the process associated with the external interpreter.'''
         cls = self.__class__
-        if not self.instance:
+
+        # if the interpreter is already not running, there's nothing to do.
+        if not self.running:
+            return True
+
+        # if there is no instance, then the interpreter was never started.
+        elif not self.instance:
             self.logger.fatal("Refusing to stop process for {:s} which has never been started.".format('.'.join([getattr(cls, '__module__', __name__), cls.__name__])))
             return False
 
@@ -415,8 +459,27 @@ class terminal(interpreter_with_view):
 
         vim.terminal.send(self.buffer, data)
 
+    @property
+    def running(self):
+        '''Return whether the terminal job for the current interpreter is running.'''
+        view = self.__view__
+        if not view:
+            return False
+        elif not view.buffer.exists:
+            return False
+
+        # Now we need to check the buffer to see if it's up and running.
+        buffer = view.buffer.number
+        if vim.terminal.exists(buffer):
+            return 'running' in vim.terminal.status(buffer)
+        return False
+
     def start(self, name=''):
         '''Start the process associated with the terminal interpreter in a new buffer with the specified name.'''
+        if self.running:
+            return True
+
+        # grab the default options for running the command.
         options = {key : value for key, value in self.command_options.items()}
 
         # because python is maintained by fucking idiots
@@ -448,11 +511,17 @@ class terminal(interpreter_with_view):
 
     def stop(self):
         '''Stop the process associated with the terminal interpreter.'''
-        cls, buffer = self.__class__, self.buffer
+        cls = self.__class__
 
-        # first verify that the job actually exists in the buffer.
+        # if the terminal process is not running, then we can return success.
+        if not self.running:
+            return True
+
+        # now that we know the buffer is valid, we need to verify that the job
+        # actually exists and is associated with the buffer.
+        buffer = self.buffer
         if not vim.terminal.exists(buffer):
-            self.logger.fatal("Unable to stop terminal process for {:s} due to its job not being found in buffer {:d}.".format('.'.join([getattr(cls, '__module__', __name__), cls.__name__]), self.buffer))
+            self.logger.fatal("Unable to stop terminal process for {:s} due to its job not being found in buffer {:d}.".format('.'.join([getattr(cls, '__module__', __name__), cls.__name__]), buffer))
             return False
 
         # now we can get the process id for the purpose of logging.
@@ -460,7 +529,7 @@ class terminal(interpreter_with_view):
             info = vim.terminal.info(buffer)
             pid = info['process']
 
-        # attempt to stop the job object using the buffer number.
+        # attempt to stop the job object using the buffer.
         self.logger.info("Stopping job {:d} ({:#x}) started by {:s}.".format(pid, pid, '.'.join([getattr(cls, '__module__', __name__), cls.__name__])))
         ok = vim.terminal.stop(buffer)
         if not ok:
@@ -488,6 +557,10 @@ class neoterminal(terminal):
     def start(self, name=''):
         '''Start the process associated with the terminal interpreter in a new buffer with the specified name.'''
         old = vim.window.current()
+
+        # if the terminal job is started, then we don't need to start anything.
+        if self.running:
+            return True
 
         # in neovim, the documentation for "termopen" notes that it will connect the
         # new pty-session to the _current_ buffer. the buffer is also required to be

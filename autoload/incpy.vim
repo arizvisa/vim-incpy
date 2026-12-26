@@ -90,13 +90,9 @@ function! incpy#SetupPackageLoader(package, path)
     return incpy#internal#load(a:package, a:path)
 endfunction
 
-"" Setting up the interpreter and its view
+"" Setting up the interpreter so that it can be interacted with.
 function! incpy#SetupInterpreter(package)
     return incpy#internal#setup(a:package)
-endfunction
-
-function! incpy#SetupInterpreterView(package)
-    return incpy#internal#setup_view(a:package)
 endfunction
 
 """ Plugin options and setup for keybindings and commands

@@ -3,6 +3,7 @@
 " Start the configured interpreter and attach it to a buffer.
 function! incpy#interpreter#start()
     call incpy#internal#execute(g:incpy#PackageName, 'start', [])
+    call incpy#internal#setup_view(g:incpy#PackageName)
 endfunction
 
 " Stop the running interpreter and detach it from its buffer.
@@ -12,9 +13,8 @@ endfunction
 
 " Restart the configured interpreter by stopping and starting it.
 function! incpy#interpreter#restart()
-    for method in ['stop', 'start']
-        call incpy#internal#execute(g:incpy#PackageName, method, [])
-    endfor
+    call incpy#interpreter#stop()
+    call incpy#interpreter#start()
 endfunction
 
 " Show the currently running interpreter.
